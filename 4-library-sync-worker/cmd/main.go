@@ -3,7 +3,7 @@ package main
 import (
 	"log"
 
-	"github.com/mozhaykin/shortcut_tasks_concurrency/4-library_sync_worker/syncworker"
+	"github.com/mozhaykin/shortcut-tasks-concurrency/4-library-sync-worker/syncworker"
 )
 
 func main() {

@@ -1,3 +1,3 @@
-module github.com/mozhaykin/shortcut_tasks_concurrency
+module github.com/mozhaykin/shortcut-tasks-concurrency.git
 
 go 1.26.3

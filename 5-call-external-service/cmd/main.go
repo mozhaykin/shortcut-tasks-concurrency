@@ -10,7 +10,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mozhaykin/shortcut_tasks_concurrency/5-callExternalService/external"
+	"github.com/mozhaykin/shortcut-tasks-concurrency/5-call-external-service/external"
 )
 
 const (
