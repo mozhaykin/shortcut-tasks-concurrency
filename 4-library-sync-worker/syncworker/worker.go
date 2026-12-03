@@ -3,6 +3,8 @@ package syncworker
 import (
 	"errors"
 	"fmt"
+	"log"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -34,90 +36,100 @@ import (
 
 // Решение. Без контекста и отмены задач по таймауту:
 
-const sleep = 5
+const sleep = 5 * time.Second
 
 var (
 	ErrInvalidConfig = errors.New("invalid worker pool configuration")
 	ErrStopped       = errors.New("worker pool stopped")
 	ErrQueueFull     = errors.New("queue is full")
+	ErrNilTask       = errors.New("nil task")
 )
 
 type Task interface {
 	Do()
 }
 
-type SleepTask struct{}
+type TaskSleep struct{}
 
-func NewSleepTask() *SleepTask {
-	return &SleepTask{}
+func NewTaskSleep() *TaskSleep {
+	return &TaskSleep{}
 }
 
-func (t *SleepTask) Do() {
+func (t *TaskSleep) Do() {
 	fmt.Println("Start")
-	time.Sleep(sleep * time.Second)
+	time.Sleep(sleep)
 	fmt.Println("Done")
 }
 
 type WorkerPool struct {
-	tasks   chan Task
-	wg      sync.WaitGroup
-	stopped bool
-	mu      sync.Mutex
+	chanTasks chan Task
+	wg        sync.WaitGroup
+	stopped   bool
+	mu        sync.Mutex
 }
 
-func NewWorkerPool() *WorkerPool {
-	return &WorkerPool{}
-}
-
-func (w *WorkerPool) Start(workersCount, queueSize int) error {
-	if workersCount <= 0 || queueSize < 0 {
-		return ErrInvalidConfig
+func NewWorkerPoolStart(n, x int) (*WorkerPool, error) {
+	if n <= 0 || x <= 0 {
+		return nil, ErrInvalidConfig
 	}
 
-	w.tasks = make(chan Task, queueSize)
-
-	for range workersCount {
-		w.wg.Add(1)
-		go func() {
-			defer w.wg.Done()
-			w.worker()
-		}()
+	wp := &WorkerPool{
+		chanTasks: make(chan Task, x),
 	}
 
-	return nil
+	for range n {
+		wp.wg.Go(wp.worker)
+	}
+
+	return wp, nil
 }
 
-func (w *WorkerPool) AddTask(t Task) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+func (wp *WorkerPool) AddTask(t Task) error {
+	if t == nil {
+		return ErrNilTask
+	}
 
-	if w.stopped {
+	wp.mu.Lock()
+	defer wp.mu.Unlock()
+
+	if wp.stopped {
 		return ErrStopped
 	}
 
 	select {
-	case w.tasks <- t:
+	case wp.chanTasks <- t:
 		return nil
 	default:
 		return ErrQueueFull
 	}
 }
 
-func (w *WorkerPool) Stop() {
-	w.mu.Lock()
+func (wp *WorkerPool) Stop() {
+	wp.mu.Lock()
 
-	if !w.stopped {
-		w.stopped = true
-		close(w.tasks)
+	if !wp.stopped {
+		wp.stopped = true
+		close(wp.chanTasks)
 	}
 
-	w.mu.Unlock()
+	wp.mu.Unlock()
 
-	w.wg.Wait()
+	wp.wg.Wait()
 }
 
-func (w *WorkerPool) worker() {
-	for t := range w.tasks {
-		t.Do()
+func (wp *WorkerPool) worker() {
+	for task := range wp.chanTasks {
+		runTask(task)
 	}
+}
+
+func runTask(task Task) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("task panic: %v\n%s", r, debug.Stack())
+		}
+
+	}()
+
+	task.Do()
 }

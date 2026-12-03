@@ -92,12 +92,10 @@ func main() {
 	go producer(sigCtx, jobs)
 
 	for i := range M {
-		wg.Add(1)
 
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			worker(sigCtx, workCtx, jobs, results, st, workerID(i+1), sem)
-		}()
+		})
 	}
 
 	go func() {
@@ -119,11 +117,11 @@ func main() {
 func producer(sigCtx context.Context, jobs chan<- external.Job) {
 	defer close(jobs)
 
-	for i := 1; i <= N; i++ {
+	for i := range N {
 		select {
 		case <-sigCtx.Done():
 			return
-		case jobs <- external.Job{ID: i}:
+		case jobs <- external.Job{ID: i + 1}:
 		}
 	}
 }
