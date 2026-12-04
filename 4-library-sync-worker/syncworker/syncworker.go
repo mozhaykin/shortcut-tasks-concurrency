@@ -51,14 +51,14 @@ type Task interface {
 
 type TaskSleep struct{}
 
-func NewTaskSleep() *TaskSleep {
-	return &TaskSleep{}
-}
-
 func (t *TaskSleep) Do() {
 	fmt.Println("Start")
 	time.Sleep(sleep)
 	fmt.Println("Done")
+}
+
+func NewTaskSleep() *TaskSleep {
+	return &TaskSleep{}
 }
 
 type WorkerPool struct {
