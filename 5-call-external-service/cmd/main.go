@@ -73,12 +73,12 @@ func (s *stats) recordFailed() {
 }
 
 func main() {
-	// Общий timeout
-	workCtx, cancel := context.WithTimeout(context.Background(), timeout)
+	// Общий timeout, завершающий все задачи
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	// Перестаём брать новые задания по сигналу ОС или по таймауту
-	sigCtx, stop := signal.NotifyContext(workCtx, syscall.SIGINT, syscall.SIGTERM)
+	// Перестаем брать новые задания по сигналу ОС или по таймауту
+	sigCtx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	jobs := make(chan external.Job, N)
@@ -94,7 +94,7 @@ func main() {
 	for i := range M {
 
 		wg.Go(func() {
-			worker(sigCtx, workCtx, jobs, results, st, workerID(i+1), sem)
+			worker(ctx, sigCtx, jobs, results, st, workerID(i+1), sem)
 		})
 	}
 
@@ -107,7 +107,7 @@ func main() {
 		fmt.Println(r)
 	}
 
-	if sigCtx.Err() != nil && workCtx.Err() == nil {
+	if sigCtx.Err() != nil && ctx.Err() == nil {
 		fmt.Println("\nОстановлено по сигналу ОС: текущие задания доработаны")
 	}
 
@@ -126,39 +126,32 @@ func producer(sigCtx context.Context, jobs chan<- external.Job) {
 	}
 }
 
-func worker(sigCtx, workCtx context.Context, jobs <-chan external.Job, results chan<- result, st *stats, id workerID, sem chan struct{}) {
-	for {
-		if sigCtx.Err() != nil {
-			return
-		}
-
+func worker(ctx, sigCtx context.Context, jobs <-chan external.Job, results chan<- result, st *stats, id workerID, sem chan struct{}) {
+	for job := range jobs {
 		select {
 		case <-sigCtx.Done():
 			return
-		case job, ok := <-jobs:
-			if !ok {
-				return
-			}
-
-			res := processJob(workCtx, job, sem)
-
-			switch {
-			case res.Err == nil:
-				st.recordSuccess(id)
-			case errors.Is(res.Err, errPanic):
-				st.recordPanic()
-			case errors.Is(res.Err, context.Canceled) || errors.Is(res.Err, context.DeadlineExceeded):
-			default:
-				st.recordFailed()
-			}
-
-			results <- res
+		default:
 		}
+
+		res := processJob(ctx, job, sem)
+
+		switch {
+		case res.Err == nil:
+			st.recordSuccess(id)
+		case errors.Is(res.Err, errPanic):
+			st.recordPanic()
+		case errors.Is(res.Err, context.Canceled) || errors.Is(res.Err, context.DeadlineExceeded):
+		default:
+			st.recordFailed()
+		}
+
+		results <- res
 	}
 }
 
 // Функция обертка, в которой происходит обработка всех возможных событий из CallExternalService
-func processJob(workCtx context.Context, job external.Job, sem chan struct{}) (res result) {
+func processJob(ctx context.Context, job external.Job, sem chan struct{}) (res result) {
 	defer func() {
 		if r := recover(); r != nil {
 			res = result{
@@ -169,10 +162,10 @@ func processJob(workCtx context.Context, job external.Job, sem chan struct{}) (r
 	}()
 
 	select {
-	case <-workCtx.Done():
+	case <-ctx.Done():
 		return result{
 			JobID: job.ID,
-			Err:   workCtx.Err(),
+			Err:   ctx.Err(),
 		}
 	case sem <- struct{}{}:
 		defer func() {
@@ -180,14 +173,7 @@ func processJob(workCtx context.Context, job external.Job, sem chan struct{}) (r
 		}()
 	}
 
-	if err := workCtx.Err(); err != nil {
-		return result{
-			JobID: job.ID,
-			Err:   err,
-		}
-	}
-
-	v, err := external.CallExternalService(workCtx, job)
+	v, err := external.CallExternalService(ctx, job)
 
 	return result{
 		JobID: job.ID,

@@ -40,14 +40,14 @@ func (m *Metrics) Do() {
 }
 
 type WorkerPool struct {
-	ChanInMetrics   chan MetricsI
-	ChanLastMetrics chan MetricsI
+	ChanInMetrics  chan MetricsI
+	ChanLastMetric chan MetricsI
 }
 
 func NewWorkerPool() *WorkerPool {
 	return &WorkerPool{
-		ChanInMetrics:   make(chan MetricsI),
-		ChanLastMetrics: make(chan MetricsI, 1),
+		ChanInMetrics:  make(chan MetricsI),
+		ChanLastMetric: make(chan MetricsI, 1),
 	}
 }
 
@@ -64,16 +64,16 @@ func (wp *WorkerPool) Start() {
 func (wp *WorkerPool) getLastMetric() {
 	for m := range wp.ChanInMetrics {
 		select {
-		case wp.ChanLastMetrics <- m:
+		case wp.ChanLastMetric <- m:
 		default:
-			<-wp.ChanLastMetrics
-			wp.ChanLastMetrics <- m
+			<-wp.ChanLastMetric
+			wp.ChanLastMetric <- m
 		}
 	}
 }
 
 func (wp *WorkerPool) worker() {
-	for m := range wp.ChanLastMetrics {
+	for m := range wp.ChanLastMetric {
 		m.Do()
 	}
 }
