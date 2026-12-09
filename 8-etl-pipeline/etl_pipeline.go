@@ -162,51 +162,32 @@ func normalizeApp(ctx context.Context, in <-chan AppEvent) <-chan Event {
 	return out
 }
 
-func merge(ctx context.Context, c1, c2 <-chan Event) <-chan Event {
+func merge(ctx context.Context, channels ...<-chan Event) <-chan Event {
 	out := make(chan Event)
-
 	wg := sync.WaitGroup{}
-	wg.Add(2)
 
-	go func() {
-		defer wg.Done()
+	for _, ch := range channels {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case e, ok := <-c1:
-				if ok {
-					select {
-					case out <- e:
-					case <-ctx.Done():
-					}
-				} else {
+			for {
+				select {
+				case <-ctx.Done():
 					return
+				case e, ok := <-ch:
+					if ok {
+						select {
+						case out <- e:
+						case <-ctx.Done():
+						}
+					} else {
+						return
+					}
 				}
 			}
-		}
-	}()
-
-	go func() {
-		defer wg.Done()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case e, ok := <-c2:
-				if ok {
-					select {
-					case out <- e:
-					case <-ctx.Done():
-					}
-				} else {
-					return
-				}
-			}
-		}
-	}()
+		}()
+	}
 
 	go func() {
 		wg.Wait()
