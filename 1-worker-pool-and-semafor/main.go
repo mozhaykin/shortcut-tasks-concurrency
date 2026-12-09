@@ -54,11 +54,9 @@ func runWorkerPool(taskCount, workerCount, maxConcurrency int) <-chan int {
 	var wg sync.WaitGroup
 
 	for range workerCount {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			worker(jobs, results, sem)
-		}()
+		})
 	}
 
 	go func() {

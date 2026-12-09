@@ -1,10 +1,12 @@
-package fetcher
+package main
 
 import (
 	"context"
 	"fmt"
 	"math/rand"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 // Требования:
@@ -16,8 +18,6 @@ import (
 //
 // 2. Ограничение параллелизма.
 // Одновременно выполняется не более K запросов.
-// Реализовать двумя способами: воркер-пул и семафор на буферизованном канале.
-// Сравнить, какой проще читать.
 //
 // 3. Остановка при первой ошибке.
 // Как только любой fetch вернул ошибку, остальные запросы отменяются через context.WithCancel, новые не стартуют.
@@ -33,6 +33,13 @@ import (
 // Переписать этап 3 через golang.org/x/sync/errgroup и посмотреть, сколько кода ушло.
 // Это как раз то, что часто спрашивают: «а как бы ты сделал без errgroup и что она делает под капотом».
 
+const (
+	N            = 10
+	K            = 3
+	fullTimeout  = 3 * time.Second
+	fetchTimeout = 600 * time.Millisecond
+)
+
 func fetch(ctx context.Context, url string) (string, error) {
 	select {
 	case <-time.After(time.Duration(100+rand.Intn(400)) * time.Millisecond):
@@ -43,4 +50,65 @@ func fetch(ctx context.Context, url string) (string, error) {
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
+}
+
+func workerPool(ctx context.Context, urls []string) ([]string, error) {
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(K)
+
+	results := make([]string, len(urls))
+	var interruptErr error
+
+loop:
+	for i, url := range urls {
+		select {
+		case <-ctx.Done():
+			interruptErr = ctx.Err()
+			break loop
+		default:
+		}
+
+		g.Go(func() error {
+			fctx, fcancel := context.WithTimeout(ctx, fetchTimeout)
+			defer fcancel()
+
+			res, err := fetch(fctx, url)
+			if err != nil {
+				return err
+			}
+
+			results[i] = res
+			return nil
+		})
+	}
+
+	// первая ошибка fetch (errgroup сам отменит ctx и дождётся всех горутин)
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	// отмена по общему таймауту/родителю без ошибок fetch
+	if interruptErr != nil {
+		return nil, interruptErr
+	}
+
+	return results, nil
+}
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), fullTimeout)
+	defer cancel()
+	urls := make([]string, 0, N)
+
+	for i := range N {
+		urls = append(urls, fmt.Sprintf("url-%d", i))
+	}
+
+	results, err := workerPool(ctx, urls)
+	if err != nil {
+		fmt.Printf("workerPool: %v\n", err)
+		return
+	}
+
+	fmt.Println(results)
 }
